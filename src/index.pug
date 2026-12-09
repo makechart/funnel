@@ -1,0 +1,33 @@
+div
+  script(type="@plotdb/block"): include:lsc index.ls
+  div(plug="layout")
+    .pdl-layout
+      div(data-type="layout")
+        .pdl-cell(data-name="view")
+        .pdl-cell(data-name="legend")
+      div(data-type="render")
+  style(type="text/css"): :stylus
+    .pdl-layout > div[data-type=layout]
+      display: flex
+      justify-content: center
+      align-items: stretch
+      gap: 1em
+      padding: .4em .5em
+      [data-name=view]
+        flex: 1 1 auto
+        min-width: 0
+      [data-name=legend]
+        flex: none
+        align-self: center
+    .pdl-layout.no-legend > div[data-type=layout]
+      gap: 0
+    .pdl-layout.legend-bottom > div[data-type=layout]
+      flex-direction: column
+      [data-name=legend]
+        align-self: stretch
+    /* 滑鼠移上去稍微提亮, 讓人知道這一段可以點 */
+    path.data
+      cursor: pointer
+      transition: filter .15s
+    path.data:hover
+      filter: brightness(1.08)
