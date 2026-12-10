@@ -112,8 +112,51 @@ style = (id) -> (c) ->
   c.config c.mod.styles.find(-> it.id == id).config
   c.resize!
   c.render!
+# 流動粒子的位置是時鐘的函式, 每次跑都不一樣: 比對時拿掉位置、顏色與透明度, 只比個數與大小
+flow-norm = [[/(<circle class="flow-dot") cx="[^"]*" cy="[^"]*" fill="[^"]*" opacity="[^"]*"/g, '$1']]
+
 mctest.suite do
   size: [480, 360]
   data: {shop}
-  cases: <[default classic bars rounded horizontal minimal]>.map (id) ->
+  normalize: flow-norm
+  cases: <[default classic bars rounded horizontal flow minimal]>.map (id) ->
     name: "style-#id", data: \shop, steps: [style(id)]
+
+dot-xy = (ctx) -> Array.from(ctx.root.querySelectorAll '.flow-dot').map (n) -> "#{n.getAttribute \cx},#{n.getAttribute \cy}"
+mctest.suite do
+  size: [480, 360]
+  data: {shop, channels}
+  normalize: flow-norm
+  cases:
+    * name: "flow", data: \shop, config: {flow: {show: true}}
+    * name: "flow-horizontal", data: \shop, config: {orientation: \horizontal, flow: {show: true}}
+    * name: "flow-bar", data: \shop, config: {shape: {style: \bar, gap: 12}, flow: {show: true, density: 20, size: 3}}
+    # 兩組: 小的那組粒子少
+    * name: "flow-channels", data: \channels, config: {flow: {show: true}}
+    # 時鐘往前走, 粒子要跟著動
+    * name: "flow-move", data: \shop, config: {flow: {show: true}}
+      steps: (c, ctx) ->
+        a = dot-xy ctx
+        c.anim.step 400
+        b = dot-xy ctx
+        if !a.length => throw new Error("沒有粒子")
+        if a.join(' ') == b.join(' ') => throw new Error("step 之後粒子沒有動")
+    # 走到最後一段的粒子比例要貼近 最後一段 / 第一段 ( 520 / 12400 ), 其餘依序在各段流失
+    * name: "flow-ratio", data: \shop, config: {flow: {show: true, density: 200}}
+      steps: (c) ->
+        fl = c._flow.out.flows.0
+        N = fl.dots.length
+        kept = fl.dots.filter(-> !(it.drop?)).length
+        exp = Math.round(N * 520 / 12400)
+        if Math.abs(kept - exp) > 1 => throw new Error("走到底的粒子 #kept / #N, 應約為 #exp")
+        # 在第一段流失的 ( drop 最小的那群 ) 約為 1 - 4830 / 12400
+        d0 = Math.min.apply Math, fl.dots.filter(-> it.drop?).map(-> it.drop)
+        lost = fl.dots.filter(-> it.drop == d0).length
+        exp = Math.round(N * (1 - 4830 / 12400))
+        if Math.abs(lost - exp) > 1 => throw new Error("第一段流失 #lost / #N, 應約為 #exp")
+    * name: "flow-off", data: \shop, config: {flow: {show: true}}
+      steps: (c, ctx) ->
+        c.config {flow: {show: false}}
+        c.resize!
+        c.render!
+        if ctx.root.querySelectorAll('.flow-dot').length => throw new Error("關掉之後粒子還在")

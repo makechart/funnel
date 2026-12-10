@@ -1,5 +1,14 @@
 # Change Logs
 
+## v0.0.2
+
+ - stages enter one after another, each growing down from its top edge, like pouring into the funnel
+ - `flow`: an optional animation of particles pouring through the funnel. At each stage a share of them drops out to the side,
+   so what drops out matches the conversion rate. Options: `show` ( off by default ), `density`, `speed`, `size`, `color`.
+   Driven by the chart's animation clock, so pause, speed and frame-by-frame recording apply; still under reduced motion
+ - new style `flow` ( 流動 )
+
+
 ## v0.0.1
 
  - init release: a funnel chart, one stage per row, narrowing from the first stage to the last

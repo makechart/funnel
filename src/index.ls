@@ -1,6 +1,6 @@
 module.exports =
   pkg:
-    name: 'funnel', version: '0.0.1'
+    name: 'funnel', version: '0.0.2'
     # lite: 不帶 d3 的 base. 補間走 chart.anim, 可以逐格錄影 ( 見 @plotdb/chart utils/anim )
     extend: {name: "@makechart/base", version: "^0.2.2", path: "lite/index.html"}
     dependencies: []
@@ -21,6 +21,7 @@ module.exports =
         "label": "標籤"
         "conversion": "轉換率"
         "panel": "分組"
+        "flow": "流動"
         # config: 項目
         "style": "樣式"
         "height": "每段高度"
@@ -40,6 +41,9 @@ module.exports =
         "base": "比較基準"
         "title": "標題"
         "font": "字型"
+        "density": "粒子數量"
+        "speed": "流過時間"
+        "size": "粒子大小"
         # config: 選項
         "vertical": "垂直"
         "horizontal": "水平"
@@ -111,10 +115,19 @@ round-poly = (pts, r) ->
     d += "#{if i == 0 => \M else \L}#{a.0} #{a.1}Q#{p1.0} #{p1.1} #{b.0} #{b.1}"
   d + \Z
 
+# 0 到 1 的偽亂數, 同樣的輸入永遠一樣 ( 流動粒子的位置與順序 ). 不用 Math.random, 重畫才不會跳
+hash = (i, salt) -> x = Math.sin(i * 12.9898 + salt * 78.233) * 43758.5453; x - Math.floor(x)
+
 # 混向白色: 單色漸層用. 用 rgb 線性混合, 色相不會跑掉
 mix-white = (ldcolor, c, t) ->
   {r, g, b} = ldcolor.rgb c
   f = (v) -> Math.round(v + (255 - v) * t)
+  "rgb(#{f r},#{f g},#{f b})"
+
+# 混向黑色: 淺色底上的粒子用
+mix-dark = (ldcolor, c, t) ->
+  {r, g, b} = ldcolor.rgb c
+  f = (v) -> Math.round(v * (1 - t))
   "rgb(#{f r},#{f g},#{f b})"
 
 # 底色上要用深字還是白字 ( 相對亮度, 同 WCAG )
@@ -193,6 +206,11 @@ mod = ({context, t}) ->
       config:
         orientation: \horizontal
         shape: {gap: 4}
+    # 小粒子從漏斗口流下來, 每到一段就有一部分從旁邊流失 ( 依轉換率 )
+    * id: \flow, name: {en: "Flowing", "zh-TW": "流動"}
+      config:
+        flow: {show: true}
+        shape: {gap: 3}
     # 細長條, 標籤統一排在右側, 沒有轉換率與百分比
     * id: \minimal, name: {en: "Minimal", "zh-TW": "極簡"}
       config:
@@ -246,6 +264,12 @@ mod = ({context, t}) ->
         format: type: \format, default: \.0%, desc: {en: "format of the conversion rate, e.g. .1%", "zh-TW": "轉換率的格式，例如 .1%"}
         color: type: \color, default: \currentColor, desc: {en: "color of the conversion rate", "zh-TW": "轉換率的顏色"}
         font: font \0.75em
+      flow:
+        show: type: \boolean, default: false, desc: {en: "animate small particles pouring through the funnel; at each stage a share of them drops out to the side, following the conversion rate", "zh-TW": "讓小粒子從漏斗口流下來；每到一段，依轉換率有一部分從旁邊流失"}
+        density: type: \number, default: 90, min: 4, max: 400, step: 1, desc: {en: "how many particles enter the widest funnel in each round ( most of them drop out along the way ); other groups get fewer by their size", "zh-TW": "每一輪流進最大漏斗的粒子數 ( 大多會在途中流失 )；其他組依大小按比例減少"}
+        speed: type: \number, default: 5, min: 0.5, max: 30, step: 0.5, desc: {en: "seconds a particle takes to pass the whole funnel", "zh-TW": "一顆粒子流過整個漏斗要幾秒"}
+        size: type: \number, default: 2, min: 0.5, max: 8, step: 0.5, desc: {en: "radius of the particles ( px )", "zh-TW": "粒子的半徑 ( px )"}
+        color: (auto!) <<< {desc: {en: "color of the particles; auto uses white or dark inside the stages for contrast, and the stage color once they drop out", "zh-TW": "粒子的顏色；自動時段內依底色用白色或深色，流失後用該段的顏色"}}
       panel:
         title: type: \boolean, default: true, desc: {en: "write the group name above each funnel when a category is bound", "zh-TW": "有綁定分組時，在每個漏斗上方寫出組名"}
         gap: type: \number, default: 24, min: 0, max: 200, step: 1, desc: {en: "space between the funnels of different groups ( px )", "zh-TW": "不同組的漏斗之間的間距 ( px )"}
@@ -258,6 +282,7 @@ mod = ({context, t}) ->
     color: desc: {en: "how the stages are colored", "zh-TW": "階段的配色方式"}
     label: desc: {en: "stage names, values and shares written on the chart", "zh-TW": "寫在圖上的階段名稱、數值與百分比"}
     conversion: desc: {en: "the rate from one stage to the next, written between them", "zh-TW": "寫在兩個階段之間、從一個階段到下一個的轉換率"}
+    flow: desc: {en: "an animation of particles pouring through the funnel and dropping out stage by stage", "zh-TW": "粒子流過漏斗、逐段流失的動畫"}
     panel: desc: {en: "one funnel per group when a category is bound: titles and spacing", "zh-TW": "綁定分組時每組各畫一個漏斗：標題與間距"}
   dimension:
     name: {type: \NCO, name: "name", priority: 10}
@@ -275,6 +300,7 @@ mod = ({context, t}) ->
       @g.view.appendChild n
     @g <<<
       panel: mk \panels
+      flow: mk \flows
       leader: mk \leaders
       label: mk \labels
       conv: mk \conversions
@@ -285,6 +311,9 @@ mod = ({context, t}) ->
       root: @root
       shape: (d) -> @setAttribute \fill, (self.legend-color or {})[d.key] or \#ccc
       cfg: selectable: false
+    @g.flow.setAttribute \pointer-events, \none
+    # 錄影 ( manual ) 時時鐘只靠 step 前進, 粒子跟著一起走
+    @anim.on \step, ~> @local.flow-tick!
     @tip = new chart.utils.tip {
       root: @root
       accessor: ({evt}) ~>
@@ -307,6 +336,8 @@ mod = ({context, t}) ->
     }
 
   destroy: ->
+    @_flow-stop = true
+    if @_flow-raf => cancelAnimationFrame @_flow-raf
     if @tip => @tip.destroy!
     if @legend => @legend.destroy!
 
@@ -427,13 +458,17 @@ mod = ({context, t}) ->
         n.setAttribute \fill, n.__data__.item.color
         n.setAttribute \opacity, 0
         n.addEventListener \click, (e) ~> @local.toggle-select e, n.__data__.item
+        # 進場: 一段接一段由頂邊往下長, 像倒進漏斗
+        n._enter-delay = n.__data__.item.idx * 90
       sj.nodes.map (n) ->
         s = n.__data__
+        delay = n._enter-delay or 0
+        n._enter-delay = 0
         tween n, {
           d: s.d, fill: s.item.color, opacity: op(s.item)
           stroke: cfg.color.stroke or \#fff
           "stroke-width": cfg.color.stroke-width or 0
-        }
+        }, (if delay => {delay, ease: \cubic-out} else {})
 
     # ---- 標籤引線 ( side / split ): 從圖形邊緣拉到標籤欄
     lj = join root: g.leader, tag: \line, cls: \leader, data: geo.leaders, key: (.key)
@@ -473,6 +508,14 @@ mod = ({context, t}) ->
     text-block g.label, geo.labels, \label
     text-block g.conv, geo.convs, \conversion
     text-block g.title, geo.titles, \title
+
+    # ---- 流動粒子: 位置每一格由時鐘算, 這裡只建節點
+    dots = geo.flows.reduce(((a, f) -> a ++ f.dots), [])
+    fj = join root: g.flow, tag: \circle, cls: \flow-dot, data: dots, key: (.key)
+    fj.exit.map -> it.remove!
+    fj.nodes.map (n) -> n.__data__._node = n; n.setAttribute \r, n.__data__.r
+    @local.flow-tick!
+    @local.flow-loop!
     @legend.render!
 
   # 這張圖自己的工具方法. `local` 是核心保留給圖表的位置, 建構時會綁到實例上, 呼叫端寫 `@local.xxx()`
@@ -629,7 +672,8 @@ mod = ({context, t}) ->
       rad = cfg.shape.round or 0
       # 置中的字不要超出組框 ( 頭尾兩段的字常比段落寬 )
       hclamp = (x, r, w) -> if w >= r.w => r.x + r.w / 2 else clamp(x, r.x + w / 2, r.x + r.w - w / 2)
-      out = {panels: [], labels: [], convs: [], titles: [], leaders: []}
+      out = {panels: [], labels: [], convs: [], titles: [], leaders: [], flows: []}
+      @local.flow-geo geo, out, xy
       geo.map ({p, r, A, C, M, c0, segs}, pi) ->
         ps = {key: p.series.key, segs: [], connectors: []}
         out.panels.push ps
@@ -644,7 +688,8 @@ mod = ({context, t}) ->
           ps.segs.push {
             key: s.key, item: s
             d: round-poly(poly(sg.w, sg.w1), rr)
-            d0: round-poly(poly(sg.w, sg.w1, 0), 0)
+            # 進場的起點: 壓扁在頂邊 ( 結構跟終點一樣, 才能逐點內插 )
+            d0: round-poly([xy(r, a0, c0 - sg.w / 2), xy(r, a0, c0 + sg.w / 2), xy(r, a0, c0 + sg.w / 2), xy(r, a0, c0 - sg.w / 2)], 0)
           }
           nx = segs[i + 1]
           if shape == \bar and nx and (cfg.shape.connector ? 0.15) > 0 =>
@@ -726,6 +771,116 @@ mod = ({context, t}) ->
       mc.done!
       mt.done!
       @geo = out
+
+    # ---- 流動粒子
+    # 每組一個漏斗, 粒子數依第一段的大小. 每顆粒子事先決定好會流到第幾段才流失:
+    # 留到第 i 段的比例 = 第 i 段 / 第一段, 所以看到的流失正好是轉換率. 位置是時間的函式, 由 flow-tick 每格套上
+    flow-geo: (geo, out, xy) ->
+      cfg = @cfg
+      @_flow = null
+      if !on-off(cfg.flow.show, false) => return
+      v0max = Math.max.apply(Math, [0] ++ geo.map(-> (it.segs.0 or {item: {}}).item.value or 0))
+      if !(v0max > 0) => return
+      density = clamp(cfg.flow.density ? 90, 1, 400)
+      size = clamp(cfg.flow.size ? 2, 0.5, 20)
+      ink = cfg.flow.color
+      auto-c = is-auto ink
+      geo.map ({p, r, c0, segs}, pi) ->
+        if !segs.length => return
+        v0 = segs.0.item.value
+        if !(v0 > 0) => return
+        N = Math.max(3, Math.round(density * v0 / v0max))
+        last = segs[segs.length - 1]
+        G = if segs.1 => segs.1.a0 - segs.0.a1 else 0
+        # 沿著流向某一點的寬度: 段內照梯形內插, 段與段之間接起來
+        width-at = (a) ->
+          if a <= segs.0.a0 => return segs.0.w
+          for sg, i in segs
+            if a <= sg.a1 => return sg.w + (sg.w1 - sg.w) * (a - sg.a0) / ((sg.a1 - sg.a0) or 1)
+            nx = segs[i + 1]
+            if nx and a < nx.a0 => return sg.w1 + (nx.w - sg.w1) * (a - sg.a1) / ((nx.a0 - sg.a1) or 1)
+          last.w1
+        seg-at = (a) ->
+          for sg in segs => if a <= sg.a1 + G / 2 => return sg
+          last
+        # 存活的門檻平均分布再打散, 流失的數量才會貼近轉換率
+        ranks = [0 til N].sort (a, b) -> hash(a, pi * 7 + 1) - hash(b, pi * 7 + 1)
+        dots = [0 til N].map (j) ->
+          u = (ranks[j] + 0.5) / N
+          k = 0
+          for sg, i in segs => if i > 0 and (sg.item.value / v0) > u => k = i
+          # 中間有一段比較大的時候 ( 資料不是遞減 ), 照樣在第一次掉到門檻以下的地方流失
+          for sg, i in segs
+            if i > 0 and !((sg.item.value / v0) > u) => k = i - 1; break
+          t = (hash(j, pi * 7 + 2) - 0.5) * 0.8
+          {
+            key: "#{p.series.key}\u0000#j", r: size
+            t, side: (if t < 0 => -1 else 1)
+            phase: (j + hash(j, pi * 7 + 3) * 0.8) / N
+            drop: if k < segs.length - 1 => segs[k].a1 + G / 2 else null
+            dcolor: segs[k].item.color
+          }
+        out.flows.push {
+          key: p.series.key, r, c0, dots, width-at
+          # 自動: 深色段用白點, 淺色段用同色系的深色點 ( 純黑的點像髒污 )
+          ink: (a) ->
+            if !auto-c => return ink
+            c = seg-at(a).item.color
+            if contrast-text(ldcolor, c) == \#ffffff => \#ffffff else mix-dark(ldcolor, c, 0.5)
+          dink: (d) -> if auto-c => d.dcolor else ink
+          start: segs.0.a0, end: last.a1
+        }
+      @_flow = {out, xy, speed: clamp(cfg.flow.speed ? 5, 0.1, 120)}
+
+    # 依目前的時鐘時間擺粒子. 時鐘是 chart.anim 的: 暫停、變速與錄影都會跟著
+    flow-tick: ->
+      if !(f = @_flow) => return
+      sec = @anim.time! / 1000
+      pre = 14
+      drift = 30
+      ease-out = (q) -> 1 - (1 - q) * (1 - q)
+      for fl in f.out.flows
+        T = pre + (fl.end - fl.start) + drift
+        for d in fl.dots
+          if !(n = d._node) => continue
+          p = sec / f.speed + d.phase
+          p = p - Math.floor(p)
+          a = fl.start - pre + p * T
+          op = 1
+          if a < fl.start => op = (a - fl.start + pre) / pre
+          if d.drop? and a > d.drop =>
+            # 流失: 往旁邊滑出去並淡掉
+            q = (a - d.drop) / drift
+            w = fl.width-at d.drop
+            c = d.t * w + (d.side * (w / 2 + 22) - d.t * w) * ease-out(q <? 1)
+            a = d.drop + (a - d.drop) * 0.45
+            op = 1 - q
+            col = fl.dink d
+          else if a > fl.end =>
+            # 走到底: 從漏斗口出去 ( 轉換成功 )
+            q = (a - fl.end) / drift
+            c = d.t * fl.width-at(fl.end)
+            op = 1 - q
+            col = fl.ink fl.end
+          else
+            c = d.t * fl.width-at(a)
+            col = fl.ink a
+          [x, y] = f.xy fl.r, a, fl.c0 + c
+          n.setAttribute \cx, x
+          n.setAttribute \cy, y
+          n.setAttribute \fill, col
+          n.setAttribute \opacity, clamp(op, 0, 1) * 0.9
+
+    # realtime 時自己跑一個 rAF 迴圈. manual ( 錄影 ) 時靠 anim 的 step 事件; 偏好減少動態時不動
+    flow-loop: ->
+      if @_flow-raf or @_flow-stop or !(requestAnimationFrame?) => return
+      if window.matchMedia and window.matchMedia('(prefers-reduced-motion: reduce)').matches => return
+      tick = ~>
+        @_flow-raf = null
+        if @_flow-stop or !@_flow or !@root.isConnected => return
+        if !@anim.manual! and !@anim.paused! => @local.flow-tick!
+        @_flow-raf = requestAnimationFrame tick
+      @_flow-raf = requestAnimationFrame tick
 
     # 選取: 單擊只選這一段, shift 增刪, 再點一次選到只剩自己的那段就清空.
     # 走 chart.filter 這條既有的路 ( 同 pie ), host 收到的是同一種 filter 事件
